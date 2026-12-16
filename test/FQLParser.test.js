@@ -111,6 +111,18 @@ describe('FQLParser', () => {
             expect(data[2]).to.be.an('array');
         })
 
+        it('Parse: groups stay arrays and carry the logic that follows them', () => {
+            const parser = new FQLParser();
+            const data = parser.parse('(a:1 OR b:2) OR c:3 (d:4)');
+
+            expect(data).to.have.lengthOf(3);
+            expect(data[0]).to.be.an('array');
+            expect(data[0].logic).to.be.eq(LOGICAL_OPERATORS.OR);
+            expect(data[1].logic).to.be.eq(LOGICAL_OPERATORS.AND);
+            expect(data[2]).to.be.an('array');
+            expect(data[2].logic).to.be.eq(LOGICAL_OPERATORS.AND);
+        })
+
         it('Parse: uses exported constants in operators and logic', () => {
             const parser = new FQLParser({ allowGlobalSearch: true });
 

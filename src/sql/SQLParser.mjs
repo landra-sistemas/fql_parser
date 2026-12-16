@@ -140,7 +140,7 @@ export default class SQLParser {
         for (let element of object) {
             if (Array.isArray(element)) {
                 const { query: subqry, bindings: subbind } = this.parse(element);
-                query += `(${subqry})`;
+                query += `(${subqry}) ${this.sanitizeLogicOperator(element.logic)} `;
                 bindings = [...bindings, ...subbind];
             } else if (element && typeof element === 'object') {
                 const { query: condition, bindings: bind } = this.convertCondition(element);

@@ -120,6 +120,43 @@ describe('SQLParser', () => {
 
     })
 
+    describe('Groups and logic operators', () => {
+        const sql = (q) => new SQLParser('rule', 'pg')
+            .parse(new FQLParser({ caseInsensitive: true, allowGlobalSearch: true }).parse(q))
+            .query.replace(/\s+/g, ' ').trim();
+        const tsv = 'to_tsvector("rule"::text) @@ to_tsquery(?)';
+
+        const cases = [
+            ['(a:1 OR b:2) (c:3 OR d:4)', '(a ILIKE ? OR b ILIKE ?) AND (c ILIKE ? OR d ILIKE ?)'],
+            ['(a:1 OR b:2) AND (c:3 OR d:4)', '(a ILIKE ? OR b ILIKE ?) AND (c ILIKE ? OR d ILIKE ?)'],
+            ['(a:1 OR b:2) OR (c:3 OR d:4)', '(a ILIKE ? OR b ILIKE ?) OR (c ILIKE ? OR d ILIKE ?)'],
+            ['(a:1 OR b:2) x:1', '(a ILIKE ? OR b ILIKE ?) AND x ILIKE ?'],
+            ['(a:1 OR b:2) OR x:1', '(a ILIKE ? OR b ILIKE ?) OR x ILIKE ?'],
+            ['x:1 AND (a:1 OR b:2)', 'x ILIKE ? AND (a ILIKE ? OR b ILIKE ?)'],
+            ['x:1 OR (a:1 OR b:2) y:2', 'x ILIKE ? OR (a ILIKE ? OR b ILIKE ?) AND y ILIKE ?'],
+            ['((a:1 OR b:2) (c:3 OR d:4)) OR x:1', '((a ILIKE ? OR b ILIKE ?) AND (c ILIKE ? OR d ILIKE ?)) OR x ILIKE ?'],
+            ['(a:1) AND (a:1) OR (b:2)', '(a ILIKE ?) AND (a ILIKE ?) OR (b ILIKE ?)'],
+            ['+foo OR x:1', `${tsv} OR x ILIKE ?`],
+            ['x:1 OR +foo AND y:2', `x ILIKE ? OR ${tsv} AND y ILIKE ?`],
+            ['+foo OR -bar', `${tsv} OR NOT ${tsv}`],
+            ['-foo (a:1 OR b:2)', `NOT ${tsv} AND (a ILIKE ? OR b ILIKE ?)`],
+        ];
+        for (const [fql, expected] of cases) {
+            it(`Parse: ${fql}`, () => {
+                expect(sql(fql)).to.equal(expected);
+            })
+        }
+
+        it('Parse: one parenthesised group per free-text term (TYR listings)', () => {
+            const data = new FQLParser({ caseInsensitive: true })
+                .parse('(name:*prueba* OR description:*prueba*) (name:*julia* OR description:*julia*)');
+            const { query, bindings } = new SQLParser('rule', 'pg').parse(data);
+
+            expect(query).to.equal('(name ILIKE ? OR description ILIKE ?) AND (name ILIKE ? OR description ILIKE ?)');
+            expect(bindings).to.deep.equal(['%prueba%', '%prueba%', '%julia%', '%julia%']);
+        })
+    })
+
     describe('Security', () => {
 
         it('Parse: rejects invalid table names in fulltext queries', () => {

@@ -273,11 +273,20 @@ export default class FQLParser {
                     value: this.parseValue(value),
                     logic: logic || LOGICAL_OPERATORS.AND
                 });
+            } else if (logic && data.length > 0) {
+                // Sin clave el operador va delante del grupo/búsqueda plain (o solo): pertenece al elemento anterior
+                data[data.length - 1].logic = logic;
             }
             // Gestion para añadir los indices de los subgrupos
             if (plain && plain.indexOf('#') !== -1) {
                 const index = plain.replace(/#|\(|\)/g, '');
-                data.push(subgroups[parseInt(index)]);
+                const subgroup = subgroups?.[parseInt(index)];
+                if (subgroup) {
+                    // Copia: replaceAll puede referenciar el mismo subgrupo varias veces con distinto operador
+                    const group = [...subgroup];
+                    group.logic = LOGICAL_OPERATORS.AND;
+                    data.push(group);
+                }
             } else if (this.allowGlobalSearch && plain && plain.indexOf('#') === -1) {
                 // Añadir las busquedas plain en caso de estar activadas.
                 let op = SPECIAL_OPERATORS.PLAIN_INCLUDE;
@@ -287,7 +296,7 @@ export default class FQLParser {
                 data.push({
                     operator: op,
                     value: this.parseValueForPlainQuery(plain.replace(/\+|\-/gm, '')),
-                    logic: logic || LOGICAL_OPERATORS.AND
+                    logic: LOGICAL_OPERATORS.AND
                 });
             }
         }
