@@ -8,6 +8,8 @@ El proyecto se encuentra en desarrollo. Su objetivo es el de convertir a SQL (b�
 test1:asdf AND (columna:valor_a_buscar OR test:1,2,3)
 ```
 
+Requiere Node.js >= 20.19.
+
 ## Sintáxis
 
 - Búsqueda sencilla

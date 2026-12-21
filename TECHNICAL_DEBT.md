@@ -323,6 +323,23 @@ Las dos se validan como identificador en el constructor (`TypeError`) y la confi
 
 ---
 
+### ✅ 26. Versión mínima de Node (RESUELTO)
+**Archivo:** [package.json](package.json) (`engines`)  
+**Severidad:** Media
+
+**Problema:**
+`engines.node` declaraba `>=16.0.0`, pero no se podía comprobar: las herramientas de desarrollo exigen Node 20 o superior (c8 y rimraf `20 || >=22`, eslint `^20.19 || ^22.13 || >=24`, mocha `^18.18 || ^20.9 || >=21.1`). Además, Node 16, 18 y 20 ya no tienen soporte (Node 20 desde el 30/04/2026). Con soporte en diciembre de 2026: 22 (hasta 04/2027), 24 (hasta 04/2028) y 26 (LTS activa, hasta 04/2029).
+
+**Solución aplicada:**
+`engines.node` pasa a `>=20.19.0`, la mínima con la que funcionan las herramientas de desarrollo. Se elige frente a `>=22` para no avisar a proyectos que siguen en Node 20 (los borradores de CI de lisco lo usan). La librería no tiene dependencias en tiempo de ejecución y no se ha cambiado código. Con npm solo aparece un aviso `EBADENGINE`, salvo que se use `engine-strict`.
+
+**Tareas:**
+- [x] Subir `engines.node` a `>=20.19.0`
+- [ ] Añadir CI (ci-templates `node/*`) con Node 20.19, 22 y 24 o superior: hoy el repo no tiene workflows
+- [ ] Pasar a `>=22` cuando los proyectos que lo usan dejen Node 20
+
+---
+
 ## 🐛 Problemas de Implementación
 
 ### 🟠 4. Manejo de Errores Deficiente
@@ -2107,9 +2124,9 @@ Total: ~1s (26x más rápido)
 |-----------|----------|-------------|
 | 🔴 Crítico | 4 | Problemas de seguridad que requieren atención inmediata |
 | 🟠 Alto | 7 | Problemas de implementación que pueden causar bugs |
-| 🟡 Medio | 5 | Mejoras de calidad de código |
+| 🟡 Medio | 6 | Mejoras de calidad de código |
 | 🟢 Bajo | 9 | Mejoras opcionales y nuevas funcionalidades |
-| **Total** | **25** | |
+| **Total** | **26** | |
 
 ### Roadmap Sugerido
 
@@ -2133,6 +2150,7 @@ Total: ~1s (26x más rápido)
 - [x] #11 Problemas con replaceAll
 - [ ] #12 Documentación JSDoc
 - [x] #24 Campos anidados en JSONB (`{{path}}`)
+- [x] #26 Versión mínima de Node
 
 #### Sprint 4 (Refactoring) - Baja Prioridad
 - [ ] #13 Problema de reemplazo en workStr
