@@ -16,6 +16,12 @@ export interface FQLParserOptions {
   aliases?: Record<string, string>;
 
   /**
+   * Lista cerrada de claves permitidas (tal como las escribe el usuario, antes de aplicar aliases).
+   * Cualquier otra clave lanza InvalidKeyError. Las claves listadas deben cumplir igualmente el formato válido.
+   */
+  allowedKeys?: string[];
+
+  /**
    * Habilita búsquedas globales (+término, -término)
    * @default false
    */
@@ -143,9 +149,10 @@ export class FQLParser {
   parseQS(str: string, subgroups: Array<FQLCondition | FQLCondition[]>): Array<FQLCondition | FQLCondition[]>;
 
   /**
-   * Aplica aliases de columnas
+   * Valida la clave y aplica aliases de columnas
    * @param key - Nombre original de columna
    * @returns Nombre con alias aplicado
+   * @throws InvalidKeyError si la clave no tiene formato válido o no está en allowedKeys
    */
   checkAliases(key: string): string;
 
@@ -258,6 +265,14 @@ export class InvalidQueryError extends FQLError {
 export class InvalidIdentifierError extends FQLError {
   identifier: string;
   constructor(identifier: string);
+}
+
+/**
+ * Error en la clave de una condición (formato no válido o fuera de allowedKeys)
+ */
+export class InvalidKeyError extends FQLError {
+  key: string;
+  constructor(key: string, reason?: string);
 }
 
 /**

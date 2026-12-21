@@ -65,7 +65,10 @@ El sistema dispone de las siguientes opciones:
 
 `{{key}}` -> Reemplaza el alias con la clave utilizada en la consulta
 
-
+- `allowedKeys`: Lista cerrada de claves que se pueden consultar, tal como las escribe el usuario (antes de aplicar `aliases`). Cualquier otra clave lanza `InvalidKeyError` (`Key not allowed: <clave>`). Recomendado cuando la FQL la escribe el usuario final: sin ella, una clave sin alias se inserta como columna y puede referenciar cualquier columna visible en la consulta.
+```js
+new FQLParser({ allowedKeys: ["name", "pid.name"], aliases: { "*": "data->>'{{key}}'" } });
+```
 - `allowGlobalSearch`: Permite la utilización de las búsquedas globales (+xxx -yyy) ya que no funcionan en todos los sistemas de Bases de datos. (Actualmente solo postgres)
 - `caseInsensitive`: Permite la utilización de ILIKE en las búsquedas para hacer que las búsquedas sean _case insensitive_. (Actualmente solo postgres)
 - `maxInputLength`: Longitud máxima permitida para la query de entrada. Default: `10000`
@@ -74,6 +77,15 @@ El sistema dispone de las siguientes opciones:
 - `maxDepth`: Profundidad máxima de anidamiento de paréntesis permitida. Default: `10`
 - `maxParenthesesGroups`: Número máximo de grupos de paréntesis a procesar por parseo. Default: `100`
 - `maxValueLength`: Longitud máxima permitida para valores parseados. Default: `4000`
+
+### Validación de claves
+
+La clave (`clave` en `clave:valor`) acaba dentro del SQL, directamente o a través de `{{key}}` en un alias, así que solo se aceptan claves con este formato:
+
+- Letras ASCII, dígitos y `_`, empezando por letra o `_`.
+- Tramos separados por un único `.` o `-` (`pid.name`, `items.0.code`, `x-request-id`).
+
+Cualquier otra clave (comillas, paréntesis, espacios, `--`, `$`, `?`, caracteres no ASCII como `año`, etc.) lanza `InvalidKeyError` con código `INVALID_KEY`, aunque esté en `allowedKeys`.
 
 ### Sanitización de valores
 
@@ -91,11 +103,12 @@ El parser lanza errores explícitos cuando detecta entradas inválidas.
 - `UNSUPPORTED_DIALECT`: El dialecto no soporta la funcionalidad solicitada (por ejemplo, búsqueda global fuera de PostgreSQL)
 - `INVALID_QUERY`: La estructura de entrada no es válida para ser parseada
 - `INVALID_IDENTIFIER`: El identificador de tabla no cumple el formato permitido
+- `INVALID_KEY`: La clave de una condición no cumple el formato permitido o no está en `allowedKeys` (`InvalidKeyError`, con la clave en `error.key`)
 - `INVALID_LOGIC_OPERATOR`: El operador lógico no está en la whitelist (`AND`, `OR`)
 
 ### Errores de validación de constructor
 
-- `FQLParser`: lanza `TypeError` si `options` no es objeto, si `aliases` no es objeto, si flags booleanas no son booleanas o si límites numéricos no son enteros positivos.
+- `FQLParser`: lanza `TypeError` si `options` no es objeto, si `aliases` no es objeto, si `allowedKeys` no es un array de strings, si flags booleanas no son booleanas o si límites numéricos no son enteros positivos.
 - `SQLParser`: lanza `TypeError` si `table` se informa con tipo inválido, si `dialect` no es string o si el `dialect` no está soportado.
 
 ## Operadores exportados

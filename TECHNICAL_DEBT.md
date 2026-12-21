@@ -2,7 +2,8 @@
 
 **Proyecto:** @landra_sistemas/fql-parser  
 **Versión Analizada:** 0.1.8  
-**Fecha de Análisis:** 18 de febrero de 2026
+**Fecha de Análisis:** 18 de febrero de 2026  
+**Revisión:** 0.2.2, 21 de diciembre de 2026 (puntos #23 en adelante)
 
 ---
 
@@ -246,6 +247,41 @@ parse = (str, depth = 0) => {
 - [x] Validar entrada antes de procesar
 - [x] Tests con casos extremos de anidamiento
 - [x] Documentar límites en README
+
+---
+
+### ✅ 23. SQL Injection por el nombre del campo (Crítico) (RESUELTO)
+**Archivos:** [src/FQLParser.mjs](src/FQLParser.mjs) (`parseQS`, `checkAliases`), [src/sql/SQLParser.mjs](src/sql/SQLParser.mjs) (`convertCondition`)  
+**Detectado en:** 0.2.2, al evaluar su uso en ILP (búsquedas escritas por el usuario sobre JSONB)
+
+**Problema:**
+La regex de `parseQS` acepta como clave cualquier secuencia sin espacios ni `:`, `!`, `>`, `<` (comillas, paréntesis, `--`…). `checkAliases()` la insertaba tal cual en `{{key}}` (o la devolvía sin alias) y `convertCondition()` la concatena: `${key} ${operator} ${binding}`. Es distinta del #1 (tabla y operador lógico).
+
+```javascript
+const p = new FQLParser({ aliases: { "*": "data->>'{{key}}'" }, caseInsensitive: true });
+new SQLParser("entities").parse(p.parse("x')=''OR(1=1)--:a"));
+// { query: "data->>'x')=''OR(1=1)--' ILIKE ?", bindings: ["a"] }
+```
+
+**Impacto:** Crítico. Cualquier aplicación que pase al parser FQL escrita por el usuario permite SQL arbitrario en el WHERE. Afecta a lisco (`KnexFilterParser.parseQueryString` → `whereRaw`) con `columnAliases` `*` o sin alias.
+
+**Solución aplicada:**
+- `checkAliases()` valida la clave antes de usarla con `^[A-Za-z_]\w*(?:[.-]\w+)*$`: ASCII alfanumérico y `_`, con un único `.` o `-` entre tramos. Si no cumple, lanza `InvalidKeyError` (`INVALID_KEY`). Al estar en `checkAliases()` cubre `{{key}}`, la clave sin alias y las llamadas directas al método.
+- Guiones: se admiten entre tramos (claves JSONB como `x-request-id`); no se admiten `--` (comentario SQL) ni guiones al principio o al final. Fuera de un literal, `a-b` se interpreta como resta de dos identificadores: puede dar error SQL, pero no permite inyectar.
+- Nueva opción `allowedKeys`: lista cerrada de claves (tal como las escribe el usuario, antes de aplicar aliases). Las claves listadas también deben cumplir el formato, por si la lista se genera a partir de datos.
+- Los aliases se buscan con `hasOwnProperty`: `toString:x`, `constructor:x` o `__proto__:x` lanzaban `TypeError: replaceAll is not a function`.
+
+**Cambio incompatible:** las claves que antes se aceptaban y ahora lanzan `InvalidKeyError` son las que tienen caracteres no ASCII (`año`), `@` (`@timestamp`), `$`, `/`, comillas, etc. Se acepta por seguridad.
+
+**Riesgos residuales:**
+- Sin alias, la clave se inserta sin comillas como identificador. El usuario puede referenciar cualquier columna visible en la consulta, o palabras clave como `current_user`, y usarlas como oráculo booleano. Mitigación: `allowedKeys` o aliases. No se entrecomillan las claves (`"name"`) para no cambiar la semántica: PostgreSQL pasa a minúsculas los identificadores sin comillas.
+- `SQLParser.convertCondition()` sigue confiando en `key`. Quien construya condiciones a mano, sin pasar por `FQLParser`, tiene que validarlas.
+
+**Tareas:**
+- [x] Validar el formato de la clave en `checkAliases()`
+- [x] Opción `allowedKeys`
+- [x] Tests en `test/Security.test.js`
+- [ ] Valorar el soporte de claves no ASCII o con `@` (necesita escapado según el contexto del alias o alias explícitos)
 
 ---
 
@@ -2031,11 +2067,11 @@ Total: ~1s (26x más rápido)
 
 | Severidad | Cantidad | Descripción |
 |-----------|----------|-------------|
-| 🔴 Crítico | 3 | Problemas de seguridad que requieren atención inmediata |
+| 🔴 Crítico | 4 | Problemas de seguridad que requieren atención inmediata |
 | 🟠 Alto | 6 | Problemas de implementación que pueden causar bugs |
 | 🟡 Medio | 4 | Mejoras de calidad de código |
 | 🟢 Bajo | 9 | Mejoras opcionales y nuevas funcionalidades |
-| **Total** | **22** | |
+| **Total** | **23** | |
 
 ### Roadmap Sugerido
 
@@ -2043,6 +2079,7 @@ Total: ~1s (26x más rápido)
 - [x] #1 Vulnerabilidad de SQL Injection
 - [ ] #2 Vulnerabilidad ReDoS
 - [x] #3 Stack Overflow por recursión ilimitada
+- [x] #23 SQL Injection por el nombre del campo
 
 #### Sprint 2 (Calidad) - Alta Prioridad
 - [ ] #4 Manejo de errores deficiente

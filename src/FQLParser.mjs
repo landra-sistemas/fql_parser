@@ -1,11 +1,16 @@
 import { LOGICAL_OPERATORS, QUERY_OPERATORS, SPECIAL_OPERATORS, SQL_OPERATORS } from "./constants/Operators.mjs";
+import { InvalidKeyError } from "./errors/FQLErrors.mjs";
 import isEmpty from "./utils/isEmpty.mjs";
+
+// La clave acaba dentro del SQL (directa o vía {{key}}/{{path}}): solo ASCII alfanumérico y "_", con "." o "-" sueltos entre tramos
+const KEY_PATTERN = /^[A-Za-z_]\w*(?:[.-]\w+)*$/;
 
 export default class FQLParser {
 
     /**
      * @typedef {Object} FQLParserOptions
      * @property {Object.<string, string>} [aliases]
+     * @property {Array<string>} [allowedKeys]
      * @property {boolean} [allowGlobalSearch=false]
      * @property {boolean} [caseInsensitive=false]
      * @property {number} [maxInputLength=10000]
@@ -55,6 +60,9 @@ export default class FQLParser {
         if (options.aliases !== undefined && (typeof options.aliases !== "object" || options.aliases === null || Array.isArray(options.aliases))) {
             throw new TypeError("aliases must be an object");
         }
+        if (options.allowedKeys !== undefined && (!Array.isArray(options.allowedKeys) || options.allowedKeys.some((key) => typeof key !== "string"))) {
+            throw new TypeError("allowedKeys must be an array of strings");
+        }
         if (options.allowGlobalSearch !== undefined && typeof options.allowGlobalSearch !== "boolean") {
             throw new TypeError("allowGlobalSearch must be a boolean");
         }
@@ -77,6 +85,7 @@ export default class FQLParser {
         }
 
         this.aliases = options.aliases || {};
+        this.allowedKeys = options.allowedKeys ? new Set(options.allowedKeys) : null;
         this.allowGlobalSearch = options.allowGlobalSearch || false;
         this.maxInputLength = options.maxInputLength || 10000;
         this.maxValueLength = options.maxValueLength || 4000;
@@ -306,7 +315,11 @@ export default class FQLParser {
 
 
     /**
-     * Verifica y aplica aliases de columnas
+     * Valida la clave y aplica aliases de columnas
+     * 
+     * La clave debe cumplir `KEY_PATTERN` (letras ASCII, dígitos y `_`, con `.` o `-` entre tramos)
+     * y, si se configuró `allowedKeys`, estar en la lista. Así nada de la entrada del usuario
+     * puede alterar el SQL al insertarse tal cual o mediante `{{key}}`.
      * 
      * Permite mapear nombres de columna a identificadores reales o con transforms.
      * Los aliases pueden usar `{{key}}` como placeholder para el nombre original.
@@ -314,6 +327,7 @@ export default class FQLParser {
      * 
      * @param {string} key - Nombre de columna original
      * @returns {string} Nombre de columna con alias aplicado, o el nombre original si no existe alias
+     * @throws {InvalidKeyError} Si la clave no tiene un formato válido o no está en `allowedKeys`
      * 
      * @example
      * const parser = new FQLParser({
@@ -327,14 +341,19 @@ export default class FQLParser {
      * parser.checkAliases('other'); // 'table1.other'
      */
     checkAliases(key) {
+        if (typeof key !== "string" || !KEY_PATTERN.test(key)) {
+            throw new InvalidKeyError(key);
+        }
+        if (this.allowedKeys && !this.allowedKeys.has(key)) {
+            throw new InvalidKeyError(key, "Key not allowed");
+        }
         if (!this.aliases) {
             return key;
         }
-        if (this.aliases[key]) {
-            return this.aliases[key].replaceAll("{{key}}", key);
-        }
-        if (this.aliases['*']) {
-            return this.aliases['*'].replaceAll("{{key}}", key);
+        // hasOwnProperty: "toString", "constructor"... no deben resolverse con lo heredado de Object
+        const alias = (Object.prototype.hasOwnProperty.call(this.aliases, key) && this.aliases[key]) || this.aliases['*'];
+        if (alias) {
+            return alias.replaceAll("{{key}}", key);
         }
         return key;
     }
