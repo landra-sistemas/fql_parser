@@ -85,6 +85,28 @@ new FQLParser({ allowedKeys: ["name", "pid.name"], aliases: { "*": "data->>'{{ke
 - `maxParenthesesGroups`: Número máximo de grupos de paréntesis a procesar por parseo. Default: `100`
 - `maxValueLength`: Longitud máxima permitida para valores parseados. Default: `4000`
 
+### Opciones de `SQLParser` / `KnexParser`
+
+`new SQLParser(table, dialect = "pg", options)` (igual en `KnexParser`). Las opciones configuran la búsqueda global (`+texto` / `-texto`, solo PostgreSQL):
+
+- `globalSearchColumn`: Columna `tsvector` contra la que se busca: `"search_vector" @@ to_tsquery(?)`. Admite `tabla.columna`. Sin ella se mantiene el comportamiento anterior, `to_tsvector("tabla"::text) @@ to_tsquery(?)`, que convierte la fila entera a texto en cada consulta y no puede usar índices: no escala en tablas grandes.
+- `globalSearchConfig`: Configuración de búsqueda de texto: `to_tsquery('simple', ?)`. Sin `globalSearchColumn` se aplica también a `to_tsvector`. Para códigos y nombres propios conviene `simple`, que no aplica stemming ni elimina stopwords.
+
+Las dos opciones deben ser identificadores SQL (`[A-Za-z_][A-Za-z0-9_]*`, con `.` entre partes); si no lo son, lanzan `TypeError`.
+
+```js
+new KnexParser("entities", "pg", { globalSearchColumn: "search_vector", globalSearchConfig: "simple" });
+// +jua* -> "search_vector" @@ to_tsquery('simple', ?)   bindings: ["jua:*"]
+```
+
+Ejemplo de columna e índice para documentos en `data jsonb` (PostgreSQL 12+). La configuración tiene que ser la misma que en `globalSearchConfig`:
+
+```sql
+ALTER TABLE entities ADD COLUMN search_vector tsvector
+    GENERATED ALWAYS AS (jsonb_to_tsvector('simple', data, '["string"]')) STORED;
+CREATE INDEX entities_search_vector_idx ON entities USING GIN (search_vector);
+```
+
 ### Validación de claves
 
 La clave (`clave` en `clave:valor`) acaba dentro del SQL, directamente o a través de `{{key}}` en un alias, así que solo se aceptan claves con este formato:
@@ -116,7 +138,7 @@ El parser lanza errores explícitos cuando detecta entradas inválidas.
 ### Errores de validación de constructor
 
 - `FQLParser`: lanza `TypeError` si `options` no es objeto, si `aliases` no es objeto, si `allowedKeys` no es un array de strings, si flags booleanas no son booleanas o si límites numéricos no son enteros positivos.
-- `SQLParser`: lanza `TypeError` si `table` se informa con tipo inválido, si `dialect` no es string o si el `dialect` no está soportado.
+- `SQLParser`: lanza `TypeError` si `table` se informa con tipo inválido, si `dialect` no es string, si el `dialect` no está soportado, si `options` no es objeto o si `globalSearchColumn` / `globalSearchConfig` no son identificadores válidos.
 
 ## Operadores exportados
 

@@ -167,6 +167,42 @@ describe('SQLParser', () => {
         })
     })
 
+    describe('Global search options', () => {
+        const sql = (q, options, table = 'entities') => new SQLParser(table, 'pg', options)
+            .parse(new FQLParser({ allowGlobalSearch: true }).parse(q));
+        const clean = (query) => query.replace(/\s+/g, ' ').trim();
+
+        it('Parse: default keeps converting the whole row', () => {
+            const { query, bindings } = sql('+texto');
+            expect(clean(query)).to.equal('to_tsvector("entities"::text) @@ to_tsquery(?)');
+            expect(bindings).to.deep.equal(['texto']);
+        })
+
+        it('Parse: globalSearchColumn uses a stored tsvector column', () => {
+            expect(clean(sql('+texto', { globalSearchColumn: 'search_vector' }).query)).to.equal('"search_vector" @@ to_tsquery(?)');
+            expect(clean(sql('-texto', { globalSearchColumn: 'search_vector' }).query)).to.equal('NOT "search_vector" @@ to_tsquery(?)');
+            expect(clean(sql('+texto', { globalSearchColumn: 'entities.search_vector' }).query)).to.equal('"entities"."search_vector" @@ to_tsquery(?)');
+        })
+
+        it('Parse: globalSearchColumn does not need a table name', () => {
+            const { query } = sql('+texto', { globalSearchColumn: 'search_vector' }, undefined);
+            expect(clean(query)).to.equal('"search_vector" @@ to_tsquery(?)');
+        })
+
+        it('Parse: globalSearchConfig sets the text search configuration', () => {
+            expect(clean(sql('+jua*', { globalSearchColumn: 'search_vector', globalSearchConfig: 'simple' }).query))
+                .to.equal(`"search_vector" @@ to_tsquery('simple', ?)`);
+            expect(clean(sql('+jua*', { globalSearchConfig: 'pg_catalog.simple' }).query))
+                .to.equal(`to_tsvector('pg_catalog.simple', "entities"::text) @@ to_tsquery('pg_catalog.simple', ?)`);
+        })
+
+        it('Parse: global search options combine with other conditions', () => {
+            const { query, bindings } = sql('name:a OR -texto', { globalSearchColumn: 'search_vector', globalSearchConfig: 'simple' });
+            expect(clean(query)).to.equal(`name LIKE ? OR NOT "search_vector" @@ to_tsquery('simple', ?)`);
+            expect(bindings).to.deep.equal(['a', 'texto']);
+        })
+    })
+
     describe('Security', () => {
 
         it('Parse: rejects invalid table names in fulltext queries', () => {

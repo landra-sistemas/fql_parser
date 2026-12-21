@@ -302,6 +302,27 @@ Nuevo placeholder `{{path}}`: convierte la clave en un array de texto de Postgre
 
 ---
 
+### ✅ 25. Búsqueda global sin índice (RESUELTO)
+**Archivo:** [src/sql/SQLParser.mjs](src/sql/SQLParser.mjs) (`convertCondition`)  
+**Severidad:** Alta (rendimiento)
+
+**Problema:**
+`+texto` / `-texto` generan `to_tsvector("tabla"::text) @@ to_tsquery(?)`: convierten la fila entera a texto en cada consulta y no pueden usar índices. En tablas grandes (ILP, unos 200 GB) supone un recorrido secuencial completo en cada búsqueda. Además usa la configuración de texto por defecto del servidor, que aplica stemming y stopwords del idioma: no es adecuada para códigos y nombres propios.
+
+**Solución aplicada:**
+Tercer parámetro `options` en `SQLParser` / `KnexParser`:
+- `globalSearchColumn`: `"search_vector" @@ to_tsquery(?)`, contra una columna `tsvector` guardada con índice GIN.
+- `globalSearchConfig`: `to_tsquery('simple', ?)` (sin columna, también en `to_tsvector`).
+
+Las dos se validan como identificador en el constructor (`TypeError`) y la configuración se inserta como literal, para que el planificador pueda emparejarla con índices de expresión. Sin opciones, la consulta generada es la misma que antes. `sanitizeIdentifier()` reutiliza la misma regex.
+
+**Tareas:**
+- [x] Opciones `globalSearchColumn` y `globalSearchConfig`
+- [x] Tests en `test/SQLParser.test.js`, `test/KnexParser.test.js` y `test/Security.test.js`
+- [ ] `to_tsquery` falla con sintaxis inválida (p. ej. `+a<b`): error SQL, no inyección. Valorar `websearch_to_tsquery` o `plainto_tsquery`
+
+---
+
 ## 🐛 Problemas de Implementación
 
 ### 🟠 4. Manejo de Errores Deficiente
@@ -2085,10 +2106,10 @@ Total: ~1s (26x más rápido)
 | Severidad | Cantidad | Descripción |
 |-----------|----------|-------------|
 | 🔴 Crítico | 4 | Problemas de seguridad que requieren atención inmediata |
-| 🟠 Alto | 6 | Problemas de implementación que pueden causar bugs |
+| 🟠 Alto | 7 | Problemas de implementación que pueden causar bugs |
 | 🟡 Medio | 5 | Mejoras de calidad de código |
 | 🟢 Bajo | 9 | Mejoras opcionales y nuevas funcionalidades |
-| **Total** | **24** | |
+| **Total** | **25** | |
 
 ### Roadmap Sugerido
 
@@ -2103,6 +2124,7 @@ Total: ~1s (26x más rápido)
 - [x] #5 Sanitización incompleta de valores
 - [x] #6 Typo en nombre de método
 - [x] #8 Uso de for...in en arrays
+- [x] #25 Búsqueda global sin índice
 
 #### Sprint 3 (Mejoras) - Media Prioridad
 - [x] #7 Magic strings y constantes

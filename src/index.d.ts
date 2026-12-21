@@ -191,6 +191,23 @@ export interface SQLParserOptions {
 }
 
 /**
+ * Opciones de la búsqueda global (+término, -término) de SQLParser (solo PostgreSQL)
+ */
+export interface GlobalSearchOptions {
+  /**
+   * Columna tsvector (con índice GIN) contra la que se busca: `"search_vector" @@ to_tsquery(?)`.
+   * Sin ella se usa `to_tsvector("tabla"::text)`, que convierte la fila entera en cada consulta y no usa índices.
+   */
+  globalSearchColumn?: string;
+
+  /**
+   * Configuración de búsqueda de texto: `to_tsquery('simple', ?)`.
+   * Sin globalSearchColumn también se aplica a `to_tsvector`.
+   */
+  globalSearchConfig?: string;
+}
+
+/**
  * Convertidor de condiciones FQL a SQL
  * 
  * Base para parsers específicos de cada dialect.
@@ -200,8 +217,10 @@ export class SQLParser {
   table?: string;
   dialect: string;
   allowedLogicOperators: string[];
+  globalSearchColumn?: string;
+  globalSearchConfig?: string;
 
-  constructor(table?: string, dialect?: string);
+  constructor(table?: string, dialect?: string, options?: GlobalSearchOptions);
 
   /**
    * Parsea array de condiciones a SQL

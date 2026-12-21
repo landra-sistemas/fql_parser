@@ -113,4 +113,21 @@ describe('Security Tests', () => {
         })
     })
 
+    describe('Global search options', () => {
+        it('rejects invalid globalSearchColumn', () => {
+            for (const value of ['', 'a b', 'search_vector; DROP TABLE x', '"x"', 'a..b', 1]) {
+                expect(() => new SQLParser('entities', 'pg', { globalSearchColumn: value })).to.throw(TypeError, 'globalSearchColumn')
+            }
+        })
+
+        it('rejects invalid globalSearchConfig', () => {
+            for (const value of ['', "simple', ?) OR (1=1", 'a b', "'simple'", 1]) {
+                expect(() => new SQLParser('entities', 'pg', { globalSearchConfig: value })).to.throw(TypeError, 'globalSearchConfig')
+            }
+        })
+
+        it('rejects non object options', () => {
+            expect(() => new SQLParser('entities', 'pg', 'search_vector')).to.throw(TypeError, 'options must be an object')
+        })
+    })
 })
