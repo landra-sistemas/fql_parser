@@ -100,6 +100,21 @@ describe('FQLParser', () => {
             expect(data[0].key).to.be.eq("lalala");
         })
 
+        it('Parse: {{path}} alias builds a nested JSONB path', () => {
+            const parser = new FQLParser({ aliases: { "*": "data#>>'{{path}}'" }, caseInsensitive: true });
+
+            expect(parser.parse("pid.name:jua*")[0].key).to.be.eq(`data#>>'{"pid","name"}'`);
+            expect(parser.parse("items.0.code:a")[0].key).to.be.eq(`data#>>'{"items","0","code"}'`);
+            expect(parser.parse("name:a")[0].key).to.be.eq(`data#>>'{"name"}'`);
+        })
+
+        it('Parse: {{key}} alias keeps the key as written (backwards compatible)', () => {
+            const parser = new FQLParser({ aliases: { "*": "data->>'{{key}}'", raw: "{{key}}:{{path}}" } });
+
+            expect(parser.parse("pid.name:jua*")[0].key).to.be.eq("data->>'pid.name'");
+            expect(parser.parse("raw:a")[0].key).to.be.eq(`raw:{"raw"}`);
+        })
+
         it('Parse: handles multiple grouped conditions consistently', () => {
             const parser = new FQLParser();
             const data = parser.parse('(a:1) AND (b:2) AND (c:3)');

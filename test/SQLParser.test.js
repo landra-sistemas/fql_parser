@@ -157,6 +157,16 @@ describe('SQLParser', () => {
         })
     })
 
+    describe('Nested JSONB fields', () => {
+        it('Parse: {{path}} alias generates a #>> path query', () => {
+            const data = new FQLParser({ aliases: { "*": "data#>>'{{path}}'" }, caseInsensitive: true }).parse('pid.name:jua*');
+            const { query, bindings } = new SQLParser('entities').parse(data);
+
+            expect(query.trim()).to.equal(`data#>>'{"pid","name"}' ILIKE ?`);
+            expect(bindings).to.deep.equal(['jua%']);
+        })
+    })
+
     describe('Security', () => {
 
         it('Parse: rejects invalid table names in fulltext queries', () => {

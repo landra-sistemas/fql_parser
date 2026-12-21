@@ -11,7 +11,8 @@
 export interface FQLParserOptions {
   /**
    * Mapeo de aliases de columnas
-   * Soporta `{{key}}` como placeholder para el nombre original
+   * Soporta `{{key}}` como placeholder para el nombre original y `{{path}}` para la ruta
+   * JSONB anidada (`pid.name` -> `{"pid","name"}`, para usar como `data#>>'{{path}}'`)
    */
   aliases?: Record<string, string>;
 

@@ -65,6 +65,13 @@ El sistema dispone de las siguientes opciones:
 
 `{{key}}` -> Reemplaza el alias con la clave utilizada en la consulta
 
+`{{path}}` -> Reemplaza el alias con la clave convertida en ruta JSONB de PostgreSQL: `pid.name` → `{"pid","name"}`. Para campos anidados en una columna `jsonb`:
+```js
+new FQLParser({ aliases: { "*": "data#>>'{{path}}'" } }).parse("pid.name:jua*");
+// key: data#>>'{"pid","name"}'  (con {{key}} y ->> sería data->>'pid.name', una clave literal "pid.name")
+```
+Los tramos numéricos sirven como índice de array (`items.0.code`). Una clave sin puntos da el mismo resultado que `data->>'{{key}}'`. Ninguno de los dos placeholders necesita escapado: la clave ya está validada (ver [Validación de claves](#validación-de-claves)). Para que las búsquedas por campo sean rápidas en tablas grandes, crea índices de expresión sobre las rutas más consultadas (por ejemplo, con `pg_trgm` para `ILIKE`).
+
 - `allowedKeys`: Lista cerrada de claves que se pueden consultar, tal como las escribe el usuario (antes de aplicar `aliases`). Cualquier otra clave lanza `InvalidKeyError` (`Key not allowed: <clave>`). Recomendado cuando la FQL la escribe el usuario final: sin ella, una clave sin alias se inserta como columna y puede referenciar cualquier columna visible en la consulta.
 ```js
 new FQLParser({ allowedKeys: ["name", "pid.name"], aliases: { "*": "data->>'{{key}}'" } });

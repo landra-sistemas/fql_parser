@@ -285,6 +285,23 @@ new SQLParser("entities").parse(p.parse("x')=''OR(1=1)--:a"));
 
 ---
 
+### ✅ 24. Campos anidados en JSONB (RESUELTO)
+**Archivo:** [src/FQLParser.mjs](src/FQLParser.mjs) (`checkAliases`)  
+**Severidad:** Media (funcional)
+
+**Problema:**
+Con el alias `"*": "data->>'{{key}}'"`, `pid.name:jua*` genera `data->>'pid.name' ILIKE ?`, que busca una clave literal `"pid.name"` y no la ruta anidada.
+
+**Solución aplicada:**
+Nuevo placeholder `{{path}}`: convierte la clave en un array de texto de PostgreSQL con cada tramo entre comillas (`pid.name` → `{"pid","name"}`), para usarlo como `data#>>'{{path}}'`. Las comillas evitan que un tramo `null` se interprete como `NULL`. No hace falta más escapado: la clave validada (#23) no puede contener `'`, `"`, `,`, `{`, `}`, `\` ni espacios. `{{key}}` mantiene el comportamiento anterior.
+
+**Tareas:**
+- [x] Placeholder `{{path}}`
+- [x] Tests en `test/FQLParser.test.js` y `test/SQLParser.test.js`
+- [ ] Rendimiento: `#>>` necesita índices de expresión por ruta (o `pg_trgm`) en tablas grandes; queda a cargo de cada proyecto
+
+---
+
 ## 🐛 Problemas de Implementación
 
 ### 🟠 4. Manejo de Errores Deficiente
@@ -2069,9 +2086,9 @@ Total: ~1s (26x más rápido)
 |-----------|----------|-------------|
 | 🔴 Crítico | 4 | Problemas de seguridad que requieren atención inmediata |
 | 🟠 Alto | 6 | Problemas de implementación que pueden causar bugs |
-| 🟡 Medio | 4 | Mejoras de calidad de código |
+| 🟡 Medio | 5 | Mejoras de calidad de código |
 | 🟢 Bajo | 9 | Mejoras opcionales y nuevas funcionalidades |
-| **Total** | **23** | |
+| **Total** | **24** | |
 
 ### Roadmap Sugerido
 
@@ -2093,6 +2110,7 @@ Total: ~1s (26x más rápido)
 - [x] #10 Validación de tipos
 - [x] #11 Problemas con replaceAll
 - [ ] #12 Documentación JSDoc
+- [x] #24 Campos anidados en JSONB (`{{path}}`)
 
 #### Sprint 4 (Refactoring) - Baja Prioridad
 - [ ] #13 Problema de reemplazo en workStr

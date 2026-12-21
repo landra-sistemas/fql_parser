@@ -322,7 +322,8 @@ export default class FQLParser {
      * puede alterar el SQL al insertarse tal cual o mediante `{{key}}`.
      * 
      * Permite mapear nombres de columna a identificadores reales o con transforms.
-     * Los aliases pueden usar `{{key}}` como placeholder para el nombre original.
+     * Los aliases pueden usar `{{key}}` como placeholder para el nombre original y
+     * `{{path}}` para la ruta JSONB anidada (`pid.name` -> `{"pid","name"}`, para `data#>>'{{path}}'`).
      * Un alias `*` actúa como comodín para todas las columnas no mapeadas.
      * 
      * @param {string} key - Nombre de columna original
@@ -339,6 +340,10 @@ export default class FQLParser {
      * });
      * parser.checkAliases('usr'); // 'users.username'
      * parser.checkAliases('other'); // 'table1.other'
+     *
+     * @example
+     * new FQLParser({ aliases: { '*': "data#>>'{{path}}'" } }).checkAliases('pid.name');
+     * // data#>>'{"pid","name"}'
      */
     checkAliases(key) {
         if (typeof key !== "string" || !KEY_PATTERN.test(key)) {
@@ -353,7 +358,9 @@ export default class FQLParser {
         // hasOwnProperty: "toString", "constructor"... no deben resolverse con lo heredado de Object
         const alias = (Object.prototype.hasOwnProperty.call(this.aliases, key) && this.aliases[key]) || this.aliases['*'];
         if (alias) {
-            return alias.replaceAll("{{key}}", key);
+            // {{path}}: array de texto de PostgreSQL para #>> ("pid.name" -> {"pid","name"}); las comillas evitan que un tramo "null" sea NULL
+            const path = `{${key.split(".").map((part) => `"${part}"`).join(",")}}`;
+            return alias.replaceAll("{{key}}", key).replaceAll("{{path}}", path);
         }
         return key;
     }
