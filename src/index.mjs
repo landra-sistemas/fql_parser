@@ -5,6 +5,7 @@ import {
 	UnsupportedDialectError,
 	InvalidQueryError,
 	InvalidIdentifierError,
+	InvalidKeyError,
 	InvalidLogicOperatorError
 } from "./errors/FQLErrors.mjs";
 import {
@@ -22,6 +23,7 @@ export {
 	UnsupportedDialectError,
 	InvalidQueryError,
 	InvalidIdentifierError,
+	InvalidKeyError,
 	InvalidLogicOperatorError,
 	SQL_OPERATORS,
 	LOGICAL_OPERATORS,

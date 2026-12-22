@@ -2,7 +2,8 @@
 
 **Proyecto:** @landra_sistemas/fql-parser  
 **Versión Analizada:** 0.1.8  
-**Fecha de Análisis:** 18 de febrero de 2026
+**Fecha de Análisis:** 18 de febrero de 2026  
+**Revisión:** 0.2.2, 21 de diciembre de 2026 (puntos #23 en adelante)
 
 ---
 
@@ -246,6 +247,96 @@ parse = (str, depth = 0) => {
 - [x] Validar entrada antes de procesar
 - [x] Tests con casos extremos de anidamiento
 - [x] Documentar límites en README
+
+---
+
+### ✅ 23. SQL Injection por el nombre del campo (Crítico) (RESUELTO)
+**Archivos:** [src/FQLParser.mjs](src/FQLParser.mjs) (`parseQS`, `checkAliases`), [src/sql/SQLParser.mjs](src/sql/SQLParser.mjs) (`convertCondition`)  
+**Detectado en:** 0.2.2, al evaluar su uso en ILP (búsquedas escritas por el usuario sobre JSONB)
+
+**Problema:**
+La regex de `parseQS` acepta como clave cualquier secuencia sin espacios ni `:`, `!`, `>`, `<` (comillas, paréntesis, `--`…). `checkAliases()` la insertaba tal cual en `{{key}}` (o la devolvía sin alias) y `convertCondition()` la concatena: `${key} ${operator} ${binding}`. Es distinta del #1 (tabla y operador lógico).
+
+```javascript
+const p = new FQLParser({ aliases: { "*": "data->>'{{key}}'" }, caseInsensitive: true });
+new SQLParser("entities").parse(p.parse("x')=''OR(1=1)--:a"));
+// { query: "data->>'x')=''OR(1=1)--' ILIKE ?", bindings: ["a"] }
+```
+
+**Impacto:** Crítico. Cualquier aplicación que pase al parser FQL escrita por el usuario permite SQL arbitrario en el WHERE. Afecta a lisco (`KnexFilterParser.parseQueryString` → `whereRaw`) con `columnAliases` `*` o sin alias.
+
+**Solución aplicada:**
+- `checkAliases()` valida la clave antes de usarla con `^[A-Za-z_]\w*(?:[.-]\w+)*$`: ASCII alfanumérico y `_`, con un único `.` o `-` entre tramos. Si no cumple, lanza `InvalidKeyError` (`INVALID_KEY`). Al estar en `checkAliases()` cubre `{{key}}`, la clave sin alias y las llamadas directas al método.
+- Guiones: se admiten entre tramos (claves JSONB como `x-request-id`); no se admiten `--` (comentario SQL) ni guiones al principio o al final. Fuera de un literal, `a-b` se interpreta como resta de dos identificadores: puede dar error SQL, pero no permite inyectar.
+- Nueva opción `allowedKeys`: lista cerrada de claves (tal como las escribe el usuario, antes de aplicar aliases). Las claves listadas también deben cumplir el formato, por si la lista se genera a partir de datos.
+- Los aliases se buscan con `hasOwnProperty`: `toString:x`, `constructor:x` o `__proto__:x` lanzaban `TypeError: replaceAll is not a function`.
+
+**Cambio incompatible:** las claves que antes se aceptaban y ahora lanzan `InvalidKeyError` son las que tienen caracteres no ASCII (`año`), `@` (`@timestamp`), `$`, `/`, comillas, etc. Se acepta por seguridad.
+
+**Riesgos residuales:**
+- Sin alias, la clave se inserta sin comillas como identificador. El usuario puede referenciar cualquier columna visible en la consulta, o palabras clave como `current_user`, y usarlas como oráculo booleano. Mitigación: `allowedKeys` o aliases. No se entrecomillan las claves (`"name"`) para no cambiar la semántica: PostgreSQL pasa a minúsculas los identificadores sin comillas.
+- `SQLParser.convertCondition()` sigue confiando en `key`. Quien construya condiciones a mano, sin pasar por `FQLParser`, tiene que validarlas.
+
+**Tareas:**
+- [x] Validar el formato de la clave en `checkAliases()`
+- [x] Opción `allowedKeys`
+- [x] Tests en `test/Security.test.js`
+- [ ] Valorar el soporte de claves no ASCII o con `@` (necesita escapado según el contexto del alias o alias explícitos)
+
+---
+
+### ✅ 24. Campos anidados en JSONB (RESUELTO)
+**Archivo:** [src/FQLParser.mjs](src/FQLParser.mjs) (`checkAliases`)  
+**Severidad:** Media (funcional)
+
+**Problema:**
+Con el alias `"*": "data->>'{{key}}'"`, `pid.name:jua*` genera `data->>'pid.name' ILIKE ?`, que busca una clave literal `"pid.name"` y no la ruta anidada.
+
+**Solución aplicada:**
+Nuevo placeholder `{{path}}`: convierte la clave en un array de texto de PostgreSQL con cada tramo entre comillas (`pid.name` → `{"pid","name"}`), para usarlo como `data#>>'{{path}}'`. Las comillas evitan que un tramo `null` se interprete como `NULL`. No hace falta más escapado: la clave validada (#23) no puede contener `'`, `"`, `,`, `{`, `}`, `\` ni espacios. `{{key}}` mantiene el comportamiento anterior.
+
+**Tareas:**
+- [x] Placeholder `{{path}}`
+- [x] Tests en `test/FQLParser.test.js` y `test/SQLParser.test.js`
+- [ ] Rendimiento: `#>>` necesita índices de expresión por ruta (o `pg_trgm`) en tablas grandes; queda a cargo de cada proyecto
+
+---
+
+### ✅ 25. Búsqueda global sin índice (RESUELTO)
+**Archivo:** [src/sql/SQLParser.mjs](src/sql/SQLParser.mjs) (`convertCondition`)  
+**Severidad:** Alta (rendimiento)
+
+**Problema:**
+`+texto` / `-texto` generan `to_tsvector("tabla"::text) @@ to_tsquery(?)`: convierten la fila entera a texto en cada consulta y no pueden usar índices. En tablas grandes (ILP, unos 200 GB) supone un recorrido secuencial completo en cada búsqueda. Además usa la configuración de texto por defecto del servidor, que aplica stemming y stopwords del idioma: no es adecuada para códigos y nombres propios.
+
+**Solución aplicada:**
+Tercer parámetro `options` en `SQLParser` / `KnexParser`:
+- `globalSearchColumn`: `"search_vector" @@ to_tsquery(?)`, contra una columna `tsvector` guardada con índice GIN.
+- `globalSearchConfig`: `to_tsquery('simple', ?)` (sin columna, también en `to_tsvector`).
+
+Las dos se validan como identificador en el constructor (`TypeError`) y la configuración se inserta como literal, para que el planificador pueda emparejarla con índices de expresión. Sin opciones, la consulta generada es la misma que antes. `sanitizeIdentifier()` reutiliza la misma regex.
+
+**Tareas:**
+- [x] Opciones `globalSearchColumn` y `globalSearchConfig`
+- [x] Tests en `test/SQLParser.test.js`, `test/KnexParser.test.js` y `test/Security.test.js`
+- [ ] `to_tsquery` falla con sintaxis inválida (p. ej. `+a<b`): error SQL, no inyección. Valorar `websearch_to_tsquery` o `plainto_tsquery`
+
+---
+
+### ✅ 26. Versión mínima de Node (RESUELTO)
+**Archivo:** [package.json](package.json) (`engines`)  
+**Severidad:** Media
+
+**Problema:**
+`engines.node` declaraba `>=16.0.0`, pero no se podía comprobar: las herramientas de desarrollo exigen Node 20 o superior (c8 y rimraf `20 || >=22`, eslint `^20.19 || ^22.13 || >=24`, mocha `^18.18 || ^20.9 || >=21.1`). Además, Node 16, 18 y 20 ya no tienen soporte (Node 20 desde el 30/04/2026). Con soporte en diciembre de 2026: 22 (hasta 04/2027), 24 (hasta 04/2028) y 26 (LTS activa, hasta 04/2029).
+
+**Solución aplicada:**
+`engines.node` pasa a `>=20.19.0`, la mínima con la que funcionan las herramientas de desarrollo. Se elige frente a `>=22` para no avisar a proyectos que siguen en Node 20 (los borradores de CI de lisco lo usan). La librería no tiene dependencias en tiempo de ejecución y no se ha cambiado código. Con npm solo aparece un aviso `EBADENGINE`, salvo que se use `engine-strict`.
+
+**Tareas:**
+- [x] Subir `engines.node` a `>=20.19.0`
+- [ ] Añadir CI (ci-templates `node/*`) con Node 20.19, 22 y 24 o superior: hoy el repo no tiene workflows
+- [ ] Pasar a `>=22` cuando los proyectos que lo usan dejen Node 20
 
 ---
 
@@ -2031,11 +2122,11 @@ Total: ~1s (26x más rápido)
 
 | Severidad | Cantidad | Descripción |
 |-----------|----------|-------------|
-| 🔴 Crítico | 3 | Problemas de seguridad que requieren atención inmediata |
-| 🟠 Alto | 6 | Problemas de implementación que pueden causar bugs |
-| 🟡 Medio | 4 | Mejoras de calidad de código |
+| 🔴 Crítico | 4 | Problemas de seguridad que requieren atención inmediata |
+| 🟠 Alto | 7 | Problemas de implementación que pueden causar bugs |
+| 🟡 Medio | 6 | Mejoras de calidad de código |
 | 🟢 Bajo | 9 | Mejoras opcionales y nuevas funcionalidades |
-| **Total** | **22** | |
+| **Total** | **26** | |
 
 ### Roadmap Sugerido
 
@@ -2043,12 +2134,14 @@ Total: ~1s (26x más rápido)
 - [x] #1 Vulnerabilidad de SQL Injection
 - [ ] #2 Vulnerabilidad ReDoS
 - [x] #3 Stack Overflow por recursión ilimitada
+- [x] #23 SQL Injection por el nombre del campo
 
 #### Sprint 2 (Calidad) - Alta Prioridad
 - [ ] #4 Manejo de errores deficiente
 - [x] #5 Sanitización incompleta de valores
 - [x] #6 Typo en nombre de método
 - [x] #8 Uso de for...in en arrays
+- [x] #25 Búsqueda global sin índice
 
 #### Sprint 3 (Mejoras) - Media Prioridad
 - [x] #7 Magic strings y constantes
@@ -2056,6 +2149,8 @@ Total: ~1s (26x más rápido)
 - [x] #10 Validación de tipos
 - [x] #11 Problemas con replaceAll
 - [ ] #12 Documentación JSDoc
+- [x] #24 Campos anidados en JSONB (`{{path}}`)
+- [x] #26 Versión mínima de Node
 
 #### Sprint 4 (Refactoring) - Baja Prioridad
 - [ ] #13 Problema de reemplazo en workStr

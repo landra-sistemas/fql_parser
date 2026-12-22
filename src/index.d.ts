@@ -11,9 +11,16 @@
 export interface FQLParserOptions {
   /**
    * Mapeo de aliases de columnas
-   * Soporta `{{key}}` como placeholder para el nombre original
+   * Soporta `{{key}}` como placeholder para el nombre original y `{{path}}` para la ruta
+   * JSONB anidada (`pid.name` -> `{"pid","name"}`, para usar como `data#>>'{{path}}'`)
    */
   aliases?: Record<string, string>;
+
+  /**
+   * Lista cerrada de claves permitidas (tal como las escribe el usuario, antes de aplicar aliases).
+   * Cualquier otra clave lanza InvalidKeyError. Las claves listadas deben cumplir igualmente el formato válido.
+   */
+  allowedKeys?: string[];
 
   /**
    * Habilita búsquedas globales (+término, -término)
@@ -143,9 +150,10 @@ export class FQLParser {
   parseQS(str: string, subgroups: Array<FQLCondition | FQLCondition[]>): Array<FQLCondition | FQLCondition[]>;
 
   /**
-   * Aplica aliases de columnas
+   * Valida la clave y aplica aliases de columnas
    * @param key - Nombre original de columna
    * @returns Nombre con alias aplicado
+   * @throws InvalidKeyError si la clave no tiene formato válido o no está en allowedKeys
    */
   checkAliases(key: string): string;
 
@@ -183,6 +191,23 @@ export interface SQLParserOptions {
 }
 
 /**
+ * Opciones de la búsqueda global (+término, -término) de SQLParser (solo PostgreSQL)
+ */
+export interface GlobalSearchOptions {
+  /**
+   * Columna tsvector (con índice GIN) contra la que se busca: `"search_vector" @@ to_tsquery(?)`.
+   * Sin ella se usa `to_tsvector("tabla"::text)`, que convierte la fila entera en cada consulta y no usa índices.
+   */
+  globalSearchColumn?: string;
+
+  /**
+   * Configuración de búsqueda de texto: `to_tsquery('simple', ?)`.
+   * Sin globalSearchColumn también se aplica a `to_tsvector`.
+   */
+  globalSearchConfig?: string;
+}
+
+/**
  * Convertidor de condiciones FQL a SQL
  * 
  * Base para parsers específicos de cada dialect.
@@ -192,8 +217,10 @@ export class SQLParser {
   table?: string;
   dialect: string;
   allowedLogicOperators: string[];
+  globalSearchColumn?: string;
+  globalSearchConfig?: string;
 
-  constructor(table?: string, dialect?: string);
+  constructor(table?: string, dialect?: string, options?: GlobalSearchOptions);
 
   /**
    * Parsea array de condiciones a SQL
@@ -258,6 +285,14 @@ export class InvalidQueryError extends FQLError {
 export class InvalidIdentifierError extends FQLError {
   identifier: string;
   constructor(identifier: string);
+}
+
+/**
+ * Error en la clave de una condición (formato no válido o fuera de allowedKeys)
+ */
+export class InvalidKeyError extends FQLError {
+  key: string;
+  constructor(key: string, reason?: string);
 }
 
 /**

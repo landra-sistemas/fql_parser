@@ -110,5 +110,14 @@ describe("KnexParser", () => {
       expect(str.toSQL().sql).to.contain("vector");
 
     });
+
+    it("Parse: fulltext with globalSearchColumn and globalSearchConfig", () => {
+      const data = new FQLParser({ allowGlobalSearch: true }).parse("+testing");
+      const parser = new KnexParser("entities", "pg", { globalSearchColumn: "search_vector", globalSearchConfig: "simple" });
+      const { sql, bindings } = parser.toKnex(knex.select("*").from("entities"), data).toSQL();
+
+      expect(sql).to.equal(`select * from "entities" where  "search_vector" @@ to_tsquery('simple', ?)`);
+      expect(bindings).to.deep.equal(["testing"]);
+    });
   });
 });

@@ -5,6 +5,8 @@ import {
     UnsupportedDialectError
 } from "../errors/FQLErrors.mjs";
 
+const IDENTIFIER_PATTERN = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/;
+
 export default class SQLParser {
 
     /**
@@ -22,6 +24,13 @@ export default class SQLParser {
      */
 
     /**
+     * @typedef {Object} GlobalSearchOptions
+     * @property {string} [globalSearchColumn] - Columna tsvector (con índice GIN) para las búsquedas globales.
+     *   Sin ella se usa `to_tsvector("tabla"::text)`, que convierte la fila entera en cada consulta.
+     * @property {string} [globalSearchConfig] - Configuración de búsqueda de texto (p. ej. 'simple', 'spanish')
+     */
+
+    /**
      * Crea una nueva instancia de SQLParser
      * 
      * Base para parsers específicos de cada dialect SQL.
@@ -29,14 +38,20 @@ export default class SQLParser {
      * 
      * @param {string} [table] - Nombre de tabla (opcional para queries genéricas)
      * @param {string} [dialect="pg"] - Dialect SQL: 'pg', 'mysql', 'sqlite', 'mssql', 'oracle'
-     * @throws {TypeError} Si table no es string no-vacío (si se proporciona) o dialect no es soportado
+     * @param {GlobalSearchOptions} [options={}] - Opciones de la búsqueda global (+texto / -texto)
+     * @throws {TypeError} Si table no es string no-vacío (si se proporciona), dialect no es soportado
+     *   u options no es válido
      * 
      * @example
      * const parser = new SQLParser('users', 'pg');
      * const result = parser.parse(conditions);
      * // { query: '"name" LIKE ? AND "age" > ? AND ', bindings: ['john', 25] }
+     *
+     * @example
+     * new SQLParser('entities', 'pg', { globalSearchColumn: 'search_vector', globalSearchConfig: 'simple' });
+     * // +texto -> "search_vector" @@ to_tsquery('simple', ?)
      */
-    constructor(table, dialect = "pg") {
+    constructor(table, dialect = "pg", options = {}) {
         if (table !== undefined && (typeof table !== "string" || !table.trim())) {
             throw new TypeError("table must be a non-empty string when provided");
         }
@@ -48,10 +63,20 @@ export default class SQLParser {
         if (!supportedDialects.includes(dialect.toLowerCase())) {
             throw new TypeError(`Unsupported dialect: ${dialect}`);
         }
+        if (options === null || typeof options !== "object" || Array.isArray(options)) {
+            throw new TypeError("options must be an object");
+        }
+        for (const name of ["globalSearchColumn", "globalSearchConfig"]) {
+            if (options[name] !== undefined && (typeof options[name] !== "string" || !IDENTIFIER_PATTERN.test(options[name]))) {
+                throw new TypeError(`${name} must be a valid SQL identifier`);
+            }
+        }
 
         this.table = table;
         this.dialect = dialect.toLowerCase() === "postgresql" || dialect.toLowerCase() === "postgres" ? "pg" : dialect.toLowerCase();
         this.allowedLogicOperators = ["AND", "OR"];
+        this.globalSearchColumn = options.globalSearchColumn;
+        this.globalSearchConfig = options.globalSearchConfig;
     }
 
     /**
@@ -73,20 +98,11 @@ export default class SQLParser {
      * parser.sanitizeIdentifier('schema.users'); // '"schema"."users"'
      */
     sanitizeIdentifier(identifier) {
-        if (typeof identifier !== "string" || !identifier.trim()) {
+        if (typeof identifier !== "string" || !IDENTIFIER_PATTERN.test(identifier)) {
             throw new InvalidIdentifierError(identifier);
         }
 
-        const parts = identifier.split(".");
-        const identifierRegex = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-        for (const part of parts) {
-            if (!identifierRegex.test(part)) {
-                throw new InvalidIdentifierError(identifier);
-            }
-        }
-
-        return parts.map((part) => `"${part}"`).join(".");
+        return identifier.split(".").map((part) => `"${part}"`).join(".");
     }
 
     /**
@@ -193,13 +209,16 @@ export default class SQLParser {
             if (this.dialect !== "pg") {
                 throw new UnsupportedDialectError(this.dialect, 'global searching');
             }
-            const safeTable = this.sanitizeIdentifier(this.table);
-
             let op = "";
             if (operator === "plain_-") {
                 op = "NOT";
             }
-            return { query: `${op} to_tsvector(${safeTable}::text) @@ to_tsquery(?) ${parsedLogic} `, bindings: [value] }
+            // Config y columna ya validadas como identificador en el constructor
+            const config = this.globalSearchConfig ? `'${this.globalSearchConfig}', ` : "";
+            const vector = this.globalSearchColumn
+                ? this.sanitizeIdentifier(this.globalSearchColumn)
+                : `to_tsvector(${config}${this.sanitizeIdentifier(this.table)}::text)`;
+            return { query: `${op} ${vector} @@ to_tsquery(${config}?) ${parsedLogic} `, bindings: [value] }
         }
 
 

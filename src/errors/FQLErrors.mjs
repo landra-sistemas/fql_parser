@@ -30,6 +30,14 @@ export class InvalidIdentifierError extends FQLError {
     }
 }
 
+export class InvalidKeyError extends FQLError {
+    constructor(key, reason = 'Invalid key') {
+        super(`${reason}: ${key}`, 'INVALID_KEY');
+        this.name = 'InvalidKeyError';
+        this.key = key;
+    }
+}
+
 export class InvalidLogicOperatorError extends FQLError {
     constructor(logic) {
         super(`Invalid logic operator: ${logic}`, 'INVALID_LOGIC_OPERATOR');
