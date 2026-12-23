@@ -1,0 +1,25 @@
+# Weekly npm updates: minor and patch versions grouped in one PR, majors in one PR per dependency.
+# No target-branch: main is the default branch. Security updates are opened right away (no cooldown),
+# with the same prefix, one per dependency (groups don't apply to them).
+version: 2
+updates:
+    - package-ecosystem: "npm"
+      directory: "/"
+      schedule:
+          interval: "weekly"
+      # Don't propose a version until it has been published for 3 days: compromised releases are usually yanked within hours
+      cooldown:
+          default-days: 3
+      open-pull-requests-limit: 3
+      commit-message:
+          prefix: "fix"
+          prefix-development: "chore"
+          include: "scope"
+      groups:
+          npm:
+              patterns: ["*"]
+              update-types: ["minor", "patch"]
+          npm-major:
+              patterns: ["*"]
+              update-types: ["major"]
+              group-by: dependency-name
